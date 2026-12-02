@@ -73,14 +73,18 @@ import { mountFeedback } from "/feedback.js";
   const stagePhotos = (l, key) => (Array.isArray(l?.[key]) ? l[key] : l?.[key] ? [l[key]] : []).filter((p) => p?.id);
   function seedPhoto(id, blob) { const url = URL.createObjectURL(blob); photoCache.set(id, { url, promise: Promise.resolve(url) }); }
   function clearPhotos() { for (const c of photoCache.values()) if (c.url) URL.revokeObjectURL(c.url); photoCache.clear(); }
+  // A glaze's (or a log entry's glaze snapshot's) types: a list now, a single "type" in records from before that.
+  const glazeTypes = (g) => (Array.isArray(g?.types) ? g.types : g?.type ? [g.type] : []).filter(Boolean);
   function resolveGlaze(item) {
     const g = glazeById(item.glazeId);
-    return g ? { ...g, live: true } : { name: item.name || "Deleted glaze", brand: item.brand || "", type: item.type || "", color: item.color || "#999999", live: false };
+    return g ? { ...g, types: glazeTypes(g), live: true } : { name: item.name || "Deleted glaze", brand: item.brand || "", types: glazeTypes(item), color: item.color || "#999999", live: false };
   }
 
-  // Test-tile swatch: raw clay below, glaze dipped on top, drips for fluid glazes.
-  function tileSvg(color, type) {
-    const t = (type || "").toLowerCase();
+  // Test-tile swatch: raw clay below, glaze dipped on top, drips for fluid glazes. Takes a type or a list of them;
+  // with several, the runniest one (fluid, then float) sets the look.
+  function tileSvg(color, types) {
+    const ts = (Array.isArray(types) ? types : [types]).map((x) => (x || "").toLowerCase());
+    const t = ts.includes("fluid") ? "fluid" : ts.includes("float") ? "float" : "";
     const y = t === "fluid" ? 44 : t === "float" ? 48 : 50;
     let glaze = `M0 0H60V${y}Q52.5 ${y + 3} 45 ${y}T30 ${y}T15 ${y}T0 ${y}Z`;
     let drips = "";
@@ -341,7 +345,7 @@ import { mountFeedback } from "/feedback.js";
     if (field === "glaze") return state.logs.filter((l) => (l.glazes || []).some((x) => x.glazeId === value)).length;
     if (field === "clay") return state.logs.filter((l) => l.clay === value).length;
     if (field === "brand") return state.glazes.filter((g) => g.brand === value).length;
-    if (field === "type") return state.glazes.filter((g) => g.type === value).length;
+    if (field === "type") return state.glazes.filter((g) => glazeTypes(g).includes(value)).length;
     return 0;
   }
 
@@ -388,17 +392,18 @@ import { mountFeedback } from "/feedback.js";
     const head = `<div class="view-head"><div><h2>Glaze catalog</h2><p>${state.glazes.length} glaze${state.glazes.length === 1 ? "" : "s"} across ${new Set(state.glazes.map((g) => g.brand)).size} brands.</p></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="browse-catalogs">Browse manufacturer catalogs</button><button class="btn" data-act="import-glazes">Import from links</button><button class="btn primary" data-act="new-glaze">+ Add glaze</button></div></div>`;
     if (!state.loaded.glazes) return head + `<p class="loading">Loading glazes…</p>`;
     if (!state.glazes.length) return head + `<div class="empty"><h3>Your catalog is empty</h3><p>Add the glazes on your shelf with their brand, type (stable, float, fluid…) and a color, or paste links to their product pages on the manufacturer's site to fill them in automatically.</p><div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center"><button class="btn primary" data-act="browse-catalogs">Browse manufacturer catalogs</button><button class="btn" data-act="import-glazes">Import from links</button><button class="btn" data-act="new-glaze">+ Add glaze</button></div></div>`;
-    const types = [...new Set(state.glazes.map((g) => g.type).filter(Boolean))].sort(byText);
+    const types = [...new Set(state.glazes.flatMap(glazeTypes))].sort(byText);
     const tf = state.glazeFilter, qs = (state.glazeSearch || "").trim().toLowerCase();
-    const filters = `<div class="filters"><input type="search" class="search" id="glazeSearch" placeholder="Search name, code or line" aria-label="Search glazes" value="${esc(state.glazeSearch || "")}"><button class="chip" data-gtype="" aria-pressed="${!tf}">All types</button>${types.map((t) => `<button class="chip" data-gtype="${esc(t)}" aria-pressed="${tf === t}">${esc(t)}</button>`).join("")}${state.glazes.some((g) => !g.type) ? `<button class="chip" data-gtype="__none" aria-pressed="${tf === "__none"}">No type yet</button>` : ""}</div>`;
-    const shown = state.glazes.filter((g) => (!tf || (tf === "__none" ? !g.type : g.type === tf)) &&
+    const filters = `<div class="filters"><input type="search" class="search" id="glazeSearch" placeholder="Search name, code or line" aria-label="Search glazes" value="${esc(state.glazeSearch || "")}"><button class="chip" data-gtype="" aria-pressed="${!tf}">All types</button>${types.map((t) => `<button class="chip" data-gtype="${esc(t)}" aria-pressed="${tf === t}">${esc(t)}</button>`).join("")}${state.glazes.some((g) => !glazeTypes(g).length) ? `<button class="chip" data-gtype="__none" aria-pressed="${tf === "__none"}">No type yet</button>` : ""}</div>`;
+    const shown = state.glazes.filter((g) => (!tf || (tf === "__none" ? !glazeTypes(g).length : glazeTypes(g).includes(tf))) &&
       (!qs || [g.name, g.code, g.line, g.brand].some((x) => (x || "").toLowerCase().includes(qs))));
     if (!shown.length) return head + filters + `<div class="empty"><p>No glazes match.</p></div>`;
     const byCode = (x, y) => (x.code || "~").localeCompare(y.code || "~", undefined, { numeric: true }) || byText(x.name, y.name);
     const card = (g) => {
       const n = usageCount("glaze", g.id);
-      const thumb = hasPhoto(g.image) ? `<div class="thumbwrap">${photoImg(g.image, 'class="gthumb" alt=""')}<i class="dot" style="background:${esc(g.color)}"></i></div>` : `<svg viewBox="0 0 60 80" aria-hidden="true">${tileSvg(g.color, g.type)}</svg>`;
-      return `<button class="glaze-card" data-glaze="${esc(g.id)}">${thumb}<div>${g.code ? `<div class="gcode">${esc(g.code)}</div>` : ""}<div class="gname">${esc(g.name)}</div><div class="gsub"><span class="pill">${esc(g.type || "No type yet")}</span></div><div class="gsub" style="margin-top:4px">${n ? `${n} entr${n === 1 ? "y" : "ies"}` : "Not used yet"}</div></div></button>`;
+      const thumb = hasPhoto(g.image) ? `<div class="thumbwrap">${photoImg(g.image, 'class="gthumb" alt=""')}<i class="dot" style="background:${esc(g.color)}"></i></div>` : `<svg viewBox="0 0 60 80" aria-hidden="true">${tileSvg(g.color, glazeTypes(g))}</svg>`;
+      const ts = glazeTypes(g);
+      return `<button class="glaze-card" data-glaze="${esc(g.id)}">${thumb}<div>${g.code ? `<div class="gcode">${esc(g.code)}</div>` : ""}<div class="gname">${esc(g.name)}</div><div class="gsub pills">${(ts.length ? ts : ["No type yet"]).map((t) => `<span class="pill">${esc(t)}</span>`).join("")}</div><div class="gsub" style="margin-top:4px">${n ? `${n} entr${n === 1 ? "y" : "ies"}` : "Not used yet"}</div></div></button>`;
     };
     const brands = [...new Set(shown.map((g) => g.brand))].sort(byText);
     return head + filters + brands.map((b) => {
@@ -504,7 +509,7 @@ import { mountFeedback } from "/feedback.js";
   let editingGlaze = null;
   function updateGlazePreview() {
     const c = $("#gfColor").value;
-    $("#gfPreview").innerHTML = tileSvg(c, $("#gfType").value);
+    $("#gfPreview").innerHTML = tileSvg(c, checkedTypes());
     $("#gfHex").textContent = c.toUpperCase();
   }
   function openGlazeForm(id) {
@@ -512,12 +517,13 @@ import { mountFeedback } from "/feedback.js";
     editingGlaze = g;
     $("#glazeDlgTitle").textContent = g ? "Edit glaze" : "New glaze";
     fillListSelect($("#gfBrand"), g?.brand || "");
-    fillListSelect($("#gfType"), g?.type || "");
+    fillTypePicks(glazeTypes(g));
     $("#gfName").value = g?.name || "";
     $("#gfCode").value = g?.code || "";
     $("#gfLine").value = g?.line || "";
     refreshLineSuggestions();
     $("#gfDesc").value = g?.description || "";
+    $("#gfNotes").value = g?.notes || "";
     $("#gfUrl").value = g?.sourceUrl || "";
     $("#gfColor").value = g?.color || "#5f8f86";
     glazeDraft = { image: g?.image || null, sourceUrl: g?.sourceUrl || "" };
@@ -534,16 +540,38 @@ import { mountFeedback } from "/feedback.js";
     if (!g) $("#gfName").focus();
   }
   $("#gfColor").addEventListener("input", updateGlazePreview);
-  $("#gfType").addEventListener("change", updateGlazePreview);
   $("#gfBrand").addEventListener("change", refreshLineSuggestions);
   $("#gfBrand").addEventListener("input", refreshLineSuggestions);
-  $("#gfType").addEventListener("input", updateGlazePreview);
+  // Type checkboxes: every listed type plus any the glaze already has, then "+ Add new type…".
+  const checkedTypes = () => [...document.querySelectorAll("#gfTypes input[data-type]:checked")].map((i) => i.value);
+  function fillTypePicks(selected) {
+    const items = [...state.lists.types, ...selected.filter((t) => !state.lists.types.includes(t))];
+    $("#gfTypes").innerHTML = items.map((t) => `<label class="chip"><input type="checkbox" data-type value="${esc(t)}" ${selected.includes(t) ? "checked" : ""}>${esc(t)}</label>`).join("")
+      + `<button type="button" class="chip" id="gfTypeNewBtn">+ Add new type…</button>`;
+    $("#gfTypeAdd").hidden = true; $("#gfTypeNew").value = "";
+  }
+  $("#gfTypes").addEventListener("change", updateGlazePreview);
+  $("#gfTypes").addEventListener("click", (e) => {
+    if (e.target.id !== "gfTypeNewBtn") return;
+    $("#gfTypeAdd").hidden = false; $("#gfTypeNew").focus();
+  });
+  function commitNewType() {
+    const val = $("#gfTypeNew").value.trim();
+    if (!val) return;
+    const existing = state.lists.types.find((x) => x.toLowerCase() === val.toLowerCase()) || checkedTypes().find((x) => x.toLowerCase() === val.toLowerCase());
+    if (!state.lists.types.some((x) => x.toLowerCase() === val.toLowerCase())) { const next = clone(state.lists); next.types.push(val); saveLists(next); }
+    const picked = checkedTypes(), name = existing || val;
+    fillTypePicks(picked.includes(name) ? picked : [...picked, name]);
+    updateGlazePreview();
+  }
+  $("#gfTypeAddBtn").addEventListener("click", commitNewType);
+  $("#gfTypeNew").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); commitNewType(); } });
   $("#glazeForm").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const data = { brand: $("#gfBrand").value, type: $("#gfType").value, name: $("#gfName").value.trim(), code: $("#gfCode").value.trim(), line: $("#gfLine").value.trim(), color: $("#gfColor").value, description: $("#gfDesc").value.trim(), image: glazeDraft.image, sourceUrl: glazeDraft.sourceUrl };
+    const data = { brand: $("#gfBrand").value, types: checkedTypes(), name: $("#gfName").value.trim(), code: $("#gfCode").value.trim(), line: $("#gfLine").value.trim(), color: $("#gfColor").value, description: $("#gfDesc").value.trim(), notes: $("#gfNotes").value.trim(), image: glazeDraft.image, sourceUrl: glazeDraft.sourceUrl };
     if (!data.brand || data.brand === "__new") return setStatus("#glazeStatus", "Choose a brand.", true);
     if (!data.name) return setStatus("#glazeStatus", "Give the glaze a name.", true);
-    if (!data.type || data.type === "__new") return setStatus("#glazeStatus", "Choose a type.", true);
+    if (!data.types.length) return setStatus("#glazeStatus", "Choose at least one type.", true);
     data.createdAt = editingGlaze?.createdAt || Date.now();
     setStatus("#glazeStatus", "Saving…");
     try { await store.save("glazes", editingGlaze?.id || null, data); ensureInList("brands", data.brand); $("#glazeDlg").close(); }
@@ -637,7 +665,7 @@ import { mountFeedback } from "/feedback.js";
       if (color) $("#gfColor").value = color;
       updateGlazePreview();
       const missing = [];
-      if (!$("#gfType").value) missing.push("pick a type");
+      if (!checkedTypes().length) missing.push("pick a type");
       if (color) missing.push("check the color");
       showFetchStatus(`Filled in ${[r.code, r.name].filter(Boolean).join(" ")}${r.imageNote ? ". " + r.imageNote : ""}${missing.length ? ". Please " + missing.join(" and ") + "." : "."}`);
     } catch (err) {
@@ -761,7 +789,7 @@ import { mountFeedback } from "/feedback.js";
         try {
           const r = await store.catalogItem(it);
           const color = (await colorFromImage(await photoUrl(r.image))) || "#888888";
-          await store.save("glazes", null, { brand: r.brand || it.brand, line: r.line, code: r.code, name: r.name || it.name, type, color, description: r.description, image: r.image, sourceUrl: r.sourceUrl, createdAt: Date.now() }, { refresh: false });
+          await store.save("glazes", null, { brand: r.brand || it.brand, line: r.line, code: r.code, name: r.name || it.name, types: type ? [type] : [], color, description: r.description, image: r.image, sourceUrl: r.sourceUrl, createdAt: Date.now() }, { refresh: false });
           newBrands.add(r.brand || it.brand);
           it.status = "ok"; it.selected = false; added++;
         } catch (err) { it.status = err?.message || "Couldn't import"; failed++; }
@@ -809,7 +837,7 @@ import { mountFeedback } from "/feedback.js";
           (r.code ? (g.code || "").toUpperCase() === r.code : g.name.toLowerCase() === r.name.toLowerCase()));
         if (dup) { skipped++; done("–", `Already in catalog: ${esc(glazeLabel(dup))}`); continue; }
         const color = (await colorFromImage(await photoUrl(r.image))) || "#888888";
-        await store.save("glazes", null, { brand: r.brand || "Unknown", name: r.name, code: r.code, type, color, description: r.description, image: r.image, sourceUrl: r.sourceUrl, createdAt: Date.now() });
+        await store.save("glazes", null, { brand: r.brand || "Unknown", name: r.name, code: r.code, types: type ? [type] : [], color, description: r.description, image: r.image, sourceUrl: r.sourceUrl, createdAt: Date.now() });
         ensureInList("brands", r.brand);
         added++;
         done("✓", `<i class="dot" style="display:inline-block;vertical-align:-1px;background:${esc(color)}"></i> ${esc([r.brand, r.code, r.name].filter(Boolean).join(" · "))}${r.imageNote ? ` <span class="meta">(${esc(r.imageNote)})</span>` : ""}`);
@@ -834,7 +862,7 @@ import { mountFeedback } from "/feedback.js";
 
   // Every whitespace-separated term must appear somewhere in the glaze's brand, line, code, name, or type.
   function glazeMatches(g, query) {
-    const hay = [g.brand, g.line, g.code, g.name, g.type].filter(Boolean).join(" ").toLowerCase();
+    const hay = [g.brand, g.line, g.code, g.name, ...glazeTypes(g)].filter(Boolean).join(" ").toLowerCase();
     return query.toLowerCase().split(/\s+/).filter(Boolean).every((t) => hay.includes(t));
   }
   function glazeOptions(selected, query = "") {
@@ -842,7 +870,7 @@ import { mountFeedback } from "/feedback.js";
     let opts = `<option value="" disabled ${selected ? "" : "selected"}>${query && !sorted.length ? "No glazes match" : "Choose a glaze…"}</option>`;
     if (selected && !glazeById(selected)) opts += `<option value="${esc(selected)}" selected>Deleted glaze</option>`;
     const brands = [...new Set(sorted.map((g) => g.brand))].sort(byText);
-    return opts + brands.map((b) => `<optgroup label="${esc(b)}">${sorted.filter((g) => g.brand === b).sort((x, y) => byText(x.line || "", y.line || "") || (x.code || "").localeCompare(y.code || "", undefined, { numeric: true }) || byText(x.name, y.name)).map((g) => `<option value="${esc(g.id)}" ${g.id === selected ? "selected" : ""}>${esc([g.code, g.name].filter(Boolean).join(" "))}${g.line ? ` · ${esc(g.line)}` : ""}${g.type ? ` (${esc(g.type)})` : ""}</option>`).join("")}</optgroup>`).join("");
+    return opts + brands.map((b) => `<optgroup label="${esc(b)}">${sorted.filter((g) => g.brand === b).sort((x, y) => byText(x.line || "", y.line || "") || (x.code || "").localeCompare(y.code || "", undefined, { numeric: true }) || byText(x.name, y.name)).map((g) => `<option value="${esc(g.id)}" ${g.id === selected ? "selected" : ""}>${esc([g.code, g.name].filter(Boolean).join(" "))}${g.line ? ` · ${esc(g.line)}` : ""}${glazeTypes(g).length ? ` (${esc(glazeTypes(g).join(", "))})` : ""}</option>`).join("")}</optgroup>`).join("");
   }
   let rowSeq = 0;
   function addGlazeRow(item = {}) {
@@ -942,7 +970,7 @@ import { mountFeedback } from "/feedback.js";
       if (!glazeId) return null;
       const g = glazeById(glazeId);
       const prev = JSON.parse(row.dataset.snapshot || "{}");
-      const snap = g ? { name: g.name, brand: g.brand, type: g.type, color: g.color } : { name: prev.name || "", brand: prev.brand || "", type: prev.type || "", color: prev.color || "" };
+      const snap = g ? { name: g.name, brand: g.brand, types: glazeTypes(g), color: g.color } : { name: prev.name || "", brand: prev.brand || "", types: glazeTypes(prev), color: prev.color || "" };
       return { glazeId, application: row.querySelector("textarea").value.trim(), ...snap };
     }).filter(Boolean);
     const clay = $("#lfClay").value === "__new" ? "" : $("#lfClay").value;
@@ -1008,7 +1036,7 @@ import { mountFeedback } from "/feedback.js";
         <dt>Clay body</dt><dd>${esc(l.clay || "—")}</dd>
         ${l.firing ? `<dt>Firing</dt><dd>${esc(l.firing)}</dd>` : ""}
       </dl>
-      <div class="field"><span class="label">Glazes</span>${glazes.length ? `<ol class="applied">${glazes.map((g) => `<li><svg viewBox="0 0 60 80" aria-hidden="true">${tileSvg(g.color, g.type)}</svg><div><div><strong>${esc(g.name)}</strong> <span class="meta">${esc(g.brand)}${g.type ? " · " + esc(g.type) : ""}${g.live ? "" : " · removed from catalog"}</span></div>${g.application ? `<div class="how">${esc(g.application)}</div>` : ""}</div></li>`).join("")}</ol>` : `<p class="meta" style="margin:0">No glazes recorded.</p>`}</div>
+      <div class="field"><span class="label">Glazes</span>${glazes.length ? `<ol class="applied">${glazes.map((g) => `<li><svg viewBox="0 0 60 80" aria-hidden="true">${tileSvg(g.color, g.types)}</svg><div><div><strong>${esc(g.name)}</strong> <span class="meta">${esc(g.brand)}${g.types.length ? " · " + esc(g.types.join(", ")) : ""}${g.live ? "" : " · removed from catalog"}</span></div>${g.application ? `<div class="how">${esc(g.application)}</div>` : ""}</div></li>`).join("")}</ol>` : `<p class="meta" style="margin:0">No glazes recorded.</p>`}</div>
       ${l.notes ? `<div class="field"><span class="label">Notes</span><p class="notes">${esc(l.notes)}</p></div>` : ""}`;
     disarm($("#vDelete"));
     $("#viewDlg").showModal();

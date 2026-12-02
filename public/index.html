@@ -186,6 +186,14 @@ textarea { resize: vertical; min-height: 64px; }
 .seg label:has(input:checked) { background: var(--surface); box-shadow: var(--shadow); }
 .seg label:has(input:focus-visible) { outline: 2px solid var(--accent); }
 .add-row { display: flex; gap: 8px; margin-top: 6px; }
+.type-picks { border: 0; margin: 0; padding: 0; }
+.type-picks legend { padding: 0; margin-bottom: 5px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips label.chip { position: relative; user-select: none; }
+.chips label.chip input { position: absolute; opacity: 0; pointer-events: none; }
+.chips label.chip:has(input:checked) { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chips label.chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pills { display: flex; flex-wrap: wrap; gap: 4px; }
 .add-row input { flex: 1; min-width: 0; }
 .glaze-rows { display: grid; gap: 10px; }
 .glaze-row { border: 1px solid var(--line); border-radius: var(--r); padding: 10px; display: grid; gap: 8px; background: var(--bg); }
@@ -402,7 +410,8 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .6); }
         <label class="field"><span>Code</span><input type="text" id="gfCode" placeholder="SW-104"></label>
         <label class="field"><span>Name</span><input type="text" id="gfName" placeholder="e.g. Black Walnut"></label>
       </div>
-      <div class="field"><label class="label" for="gfType">Type</label><select id="gfType" data-list="types"></select></div>
+      <fieldset class="field type-picks"><legend class="label">Types</legend><div class="chips" id="gfTypes"></div>
+        <div class="add-row" id="gfTypeAdd" hidden><input type="text" id="gfTypeNew" aria-label="New glaze type" placeholder="New glaze type"><button type="button" class="btn small" id="gfTypeAddBtn">Add</button></div></fieldset>
       <div class="field">
         <label class="label" for="gfColor">Color</label>
         <div class="color-row"><input type="color" id="gfColor" value="#5f8f86"><svg viewBox="0 0 60 80" id="gfPreview" aria-hidden="true"></svg><span class="meta" id="gfHex"></span><button type="button" class="btn small" id="gfPick" hidden>Use image color</button></div>
@@ -412,6 +421,7 @@ dialog.lightbox::backdrop { background: rgb(0 0 0 / .6); }
         <div class="glaze-image"><img id="gfImage" alt="Product image"><button type="button" class="btn small" id="gfImageRemove">Remove image</button></div>
       </div>
       <label class="field"><span>Description</span><textarea id="gfDesc" rows="3" placeholder="Firing range, finish, layering tips…"></textarea></label>
+      <label class="field"><span>Notes</span><textarea id="gfNotes" rows="3" placeholder="Your own observations: how it behaves in your kiln, what it pairs well with…"></textarea></label>
       <p class="meta" id="gfSource" hidden></p>
       <p class="meta" id="gfUsage" hidden></p>
     </div>

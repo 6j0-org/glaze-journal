@@ -1,6 +1,6 @@
 # Glaze Journal
 
-A pottery glaze catalog and firing log. Catalog your glazes (brand, name, type, color), then log
+A pottery glaze catalog and firing log. Catalog your glazes (brand, name, one or more types, color, and your own notes), then log
 test tiles and pieces with the clay body, the glazes used and how each was applied, any number of
 before- and after-firing photos (tap one to see it full size), and notes. Brands, glaze types and clay bodies are editable lists.
 

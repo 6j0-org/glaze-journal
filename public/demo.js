@@ -6,11 +6,11 @@
 // small label ("After 2/4") so you can tell which one the viewer is showing.
 
 const GLAZES = [
-  { brand: "Amaco", line: "Potter's Choice", name: "Blue Rutile", type: "Fluid", color: "#3f5f86", description: "Variegated blue with rutile streaks; runs where it's thick." },
+  { brand: "Amaco", line: "Potter's Choice", name: "Blue Rutile", types: ["Fluid"], color: "#3f5f86", description: "Variegated blue with rutile streaks; runs where it's thick.", notes: "Runs a lot at cone 6 in our kiln: keep it off the bottom third." },
   { brand: "Amaco", line: "Potter's Choice", name: "Temmoku", type: "Stable", color: "#3b2418", description: "Glossy dark brown that breaks rust over edges." },
-  { brand: "Amaco", line: "Potter's Choice", name: "Textured Turquoise", type: "Float", color: "#2f8f8a", description: "Turquoise with a textured, broken surface." },
-  { brand: "Amaco", line: "Potter's Choice", name: "Smokey Merlot", type: "Stable", color: "#6b2c3a", description: "Deep red-purple, darker where it pools." },
-  { brand: "Amaco", line: "Potter's Choice", name: "Oatmeal", type: "Stable", color: "#d9c9a8", description: "Speckled cream; good liner glaze." },
+  { brand: "Amaco", line: "Potter's Choice", name: "Textured Turquoise", types: ["Float", "Stable"], color: "#2f8f8a", description: "Turquoise with a textured, broken surface." },
+  { brand: "Amaco", line: "Potter's Choice", name: "Smokey Merlot", types: ["Stable"], color: "#6b2c3a", description: "Deep red-purple, darker where it pools." },
+  { brand: "Amaco", line: "Potter's Choice", name: "Oatmeal", types: ["Stable"], color: "#d9c9a8", description: "Speckled cream; good liner glaze." },
 ];
 
 const daysAgo = (n) => { const d = new Date(Date.now() - n * 86400000); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
@@ -111,7 +111,7 @@ export async function seedDemo(store, lists, onProgress = () => {}) {
     }
     await store.save("logs", null, {
       kind: e.kind, title: e.title, date: daysAgo(e.days), clay: e.clay, firing: e.firing, notes: e.notes,
-      glazes: e.glazes.map(([name, application]) => { const g = GLAZES.find((x) => x.name === name); return { glazeId: ids[name], application, name, brand: g.brand, type: g.type, color: g.color }; }),
+      glazes: e.glazes.map(([name, application]) => { const g = GLAZES.find((x) => x.name === name); return { glazeId: ids[name], application, name, brand: g.brand, types: g.types, color: g.color }; }),
       pre: e.legacy ? photos.pre[0] || null : photos.pre,
       post: e.legacy ? photos.post[0] || null : photos.post,
       createdAt: Date.now() - e.days * 86400000,
