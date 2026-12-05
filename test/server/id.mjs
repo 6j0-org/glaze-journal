@@ -1,7 +1,7 @@
 // Signing in with a 6j0 ID, against a stand-in ID server that only serves its JWKS: temporary (unsaved) IDs show up
 // in /api/state until a sign-in says they're saved, and a signed deletion notice at /api/id/deleted erases the
 // account with its journal, photos, sessions, and feedback. Sign-in tokens and deletion notices can't stand in for
-// each other. Runs its own Glaze Journal server with sign-in (the shared test server is a demo), with its data in
+// each other. With ALLOWED_GUIDS set, only those accounts get sessions. Runs its own Glaze Journal server with sign-in (the shared test server is a demo), with its data in
 // the test's scratch directory.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -34,17 +34,23 @@ const nonce = () => randomBytes(16).toString("base64url");
 // Glaze Journal with sign-in, on a free port.
 const port = await new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 const BASE = `http://127.0.0.1:${port}`;
-let log = "";
-const app = spawn(process.execPath, ["server.js"], {
-  env: { ...process.env, DEMO: "", ID_ORIGIN, PORT: String(port), HOST: "127.0.0.1", DATA_DIR: mkdtempSync(join(TMP, "id-")) },
-  stdio: ["ignore", "pipe", "pipe"],
-});
-app.stdout.on("data", (d) => (log += d)); app.stderr.on("data", (d) => (log += d));
-try {
+const DATA_DIR = mkdtempSync(join(TMP, "id-"));
+let log = "", app;
+// (Re)starts the server on the same data, with extra environment.
+async function startApp(env = {}) {
+  if (app) { const gone = new Promise((r) => app.once("exit", r)); app.kill(); await gone; }
+  app = spawn(process.execPath, ["server.js"], {
+    env: { ...process.env, DEMO: "", ALLOWED_GUIDS: "", ID_ORIGIN, PORT: String(port), HOST: "127.0.0.1", DATA_DIR, ...env },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  app.stdout.on("data", (d) => (log += d)); app.stderr.on("data", (d) => (log += d));
   for (let i = 0; i < 100; i++) {
-    try { if ((await fetch(BASE + "/healthz")).ok) break; } catch {}
+    try { if ((await fetch(BASE + "/healthz")).ok) return; } catch {}
     await wait(100);
   }
+}
+try {
+  await startApp();
 
   const call = async (method, path, body, cookie = "") => {
     const headers = { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...(cookie ? { Cookie: cookie } : {}) };
@@ -97,10 +103,29 @@ try {
   const again = await signIn({ sub: "sub-a" });
   st = (await call("GET", "/api/state", undefined, again.cookie)).data;
   assert.deepEqual([st.wrappedKey, st.logs], [null, []], "signing in again starts a new, empty journal");
+
+  // ALLOWED_GUIDS: only the listed accounts get sessions. The rest are told their guid to ask for access with.
+  const approved = again.data.guid;
+  await startApp({ ALLOWED_GUIDS: ` ${approved}, someone-else ` });
+  assert.equal((await call("GET", "/api/state", undefined, again.cookie)).status, 200, "an approved session keeps working");
+  assert.equal((await call("GET", "/api/state", undefined, u.cookie)).status, 401, "an unapproved one stops");
+  const denied = await signIn({ sub: "sub-temp" });
+  assert.equal(denied.status, 403, "unapproved sign-in is refused");
+  assert.equal(denied.cookie, "", "with no session");
+  const temp = denied.data.error.split(": ").pop();
+  assert.match(temp, /^[0-9a-f-]{36}$/, "and told its account ID");
+  const stranger = await signIn({ sub: "sub-new" });
+  assert.equal(stranger.status, 403, "new 6j0 IDs too");
+  assert.equal((await signIn({ sub: "sub-new" })).data.error, stranger.data.error, "with the same ID every time");
+  assert.equal((await signIn({ sub: "sub-a" })).status, 200, "the approved account signs in");
+  await startApp({ ALLOWED_GUIDS: `${approved} ${temp}` });
+  const ok = await signIn({ sub: "sub-temp" });
+  assert.equal(ok.status, 200, "approving the ID it was told lets it in");
+  assert.equal(ok.data.guid, temp);
   console.log("server id: ok");
 } catch (e) {
   console.log(log);
   throw e;
 } finally {
-  app.kill(); idServer.close();
+  app?.kill(); idServer.close();
 }

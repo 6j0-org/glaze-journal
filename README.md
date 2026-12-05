@@ -52,6 +52,7 @@ Requires Node 24 or newer. To try it without an ID server, see [Demo mode](#demo
 | `ID_APP`       | `glaze-journal` | This app's name in the ID server's `APPS` |
 | `ID_JWKS_URL`  | `ID_ORIGIN/.well-known/jwks.json` | Where to fetch the ID server's public keys (e.g. an in-cluster Service URL) |
 | `ID_OWNER_SUB` | unset    | The 6j0 ID that gets journal data from before sign-in existed. Unset: the first account to sign in gets it. |
+| `ALLOWED_GUIDS` | unset   | Account IDs (comma- or space-separated) that may use the app. Unset: any 6j0 ID may. Anyone else who signs in is shown their account ID to ask for access with, and gets no session. Ignored in demo mode. |
 | `ADMIN_SUB`    | unset    | The 6j0 ID (its `sub`) that can close and delete anyone's [feedback](#feedback), and whose posts and replies are labeled "Developer". |
 | `ORIGIN`       | unset    | This app's public origin, e.g. `https://glaze.6j0.org`. `https:` turns on `Secure` cookies. |
 

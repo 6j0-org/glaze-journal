@@ -48,6 +48,11 @@ const OWNER_SUB = process.env.ID_OWNER_SUB || "";
 // ADMIN_SUB: the 6j0 ID of the developer, who can close and delete anyone's feedback, and whose own posts
 // and replies are labeled.
 const ADMIN_SUB = process.env.ADMIN_SUB || "";
+// ALLOWED_GUIDS: account guids (comma- or space-separated) that may use the app. Unset or empty: every 6j0 ID may.
+// Anyone else who signs in still gets an account (so a guid to ask for access with) but no session, and sessions of
+// accounts taken off the list stop working. Ignored in the demo.
+const ALLOWED_GUIDS = new Set((process.env.ALLOWED_GUIDS || "").split(/[\s,]+/).filter(Boolean));
+const allowed = (guid) => DEMO || !ALLOWED_GUIDS.size || ALLOWED_GUIDS.has(guid);
 const UNCLAIMED = 0; // user_id of data from before sign-in existed
 const MAX_DEMO_VISITORS = 5000;
 const MAX_JSON_BYTES = 1024 * 1024;
@@ -164,7 +169,7 @@ const q = {
   claimDocs: db.prepare(`UPDATE docs SET user_id = ? WHERE user_id = ${UNCLAIMED}`),
   claimPhotos: db.prepare(`UPDATE photos SET user_id = ? WHERE user_id = ${UNCLAIMED}`),
   addSession: db.prepare("INSERT INTO sessions (token_hash, user_id, created) VALUES (?, ?, ?)"),
-  session: db.prepare("SELECT user_id FROM sessions WHERE token_hash = ? AND created > ?"),
+  session: db.prepare("SELECT s.user_id, u.guid FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.created > ?"),
   delSession: db.prepare("DELETE FROM sessions WHERE token_hash = ?"),
   oldSessions: db.prepare("DELETE FROM sessions WHERE created <= ?"),
   userCount: db.prepare("SELECT COUNT(*) n FROM users"),
@@ -302,19 +307,21 @@ function parseCookies(header = "") {
 function sessionUser(req) {
   const { sid } = parseCookies(req.headers.cookie);
   if (!sid) return null;
-  return q.session.get(tokenHash(sid), Date.now() - SESSION_DAYS * 86400 * 1000)?.user_id ?? null;
+  const s = q.session.get(tokenHash(sid), Date.now() - SESSION_DAYS * 86400 * 1000);
+  return s && allowed(s.guid) ? s.user_id : null;
 }
 function newSessionCookie(uid) {
   const token = crypto.randomBytes(32).toString("base64url");
   q.addSession.run(tokenHash(token), uid, Date.now());
   return `sid=${token}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${SESSION_DAYS * 86400}${SECURE_COOKIE}`;
 }
-// Find or create the account for a verified 6j0 ID, and hand it any unclaimed (pre-sign-in) journal.
+// Find or create the account for a verified 6j0 ID, and hand it any unclaimed (pre-sign-in) journal, unless it isn't
+// on ALLOWED_GUIDS.
 function accountFor(sub) {
   db.exec("BEGIN IMMEDIATE");
   try {
     const uid = q.userBySub.get(sub)?.id ?? Number(q.addUser.run(sub, crypto.randomUUID(), Date.now()).lastInsertRowid);
-    if (OWNER_SUB ? sub === OWNER_SUB : uid === q.firstUser.get().id) { q.claimDocs.run(uid); q.claimPhotos.run(uid); }
+    if (allowed(q.user.get(uid).guid) && (OWNER_SUB ? sub === OWNER_SUB : uid === q.firstUser.get().id)) { q.claimDocs.run(uid); q.claimPhotos.run(uid); }
     db.exec("COMMIT");
     return uid;
   } catch (e) { db.exec("ROLLBACK"); throw e; }
@@ -401,6 +408,7 @@ async function handle(req, res) {
     const uid = accountFor(claims.sub);
     q.setSaved.run(claims.saved === false ? 0 : 1, Date.now(), uid);
     const u = q.user.get(uid);
+    if (!allowed(u.guid)) throw new HttpError(403, `Glaze Journal is invite-only for now. To ask for access, send the developer your account ID: ${u.guid}`);
     return send(res, 200, { guid: u.guid, wrappedKey: u.wrapped_key }, { "Set-Cookie": newSessionCookie(uid), "Cache-Control": "no-store" });
   }
 
